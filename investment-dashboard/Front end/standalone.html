@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Investment Dashboard (Single File)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100;300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <!-- React & Babel for in-browser compilation -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body {
+      font-family: 'Vazirmatn', sans-serif;
+      background-color: #020617;
+      color: #f1f5f9;
+      overflow-x: hidden;
+    }
+    .bg-mesh {
+      position: fixed;
+      top: 0; left: 0; width: 100vw; height: 100vh; z-index: -1;
+      background: 
+        radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.05) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.05) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(99, 102, 241, 0.08) 0px, transparent 50%),
+        radial-gradient(at 0% 100%, rgba(244, 63, 94, 0.05) 0px, transparent 50%);
+      background-attachment: fixed;
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body>
+  <div class="bg-mesh"></div>
+  <div id="root"></div>
+
+  <script type="text/babel" data-type="module" data-presets="typescript,react">
+    import React, { useState, useEffect, useMemo, useRef } from 'https://esm.sh/react@18.2.0';
+    import ReactDOM from 'https://esm.sh/react-dom@18.2.0/client';
+    import { 
+      Activity, ChartColumn, CircleAlert, Coins, DollarSign, Gem, Layers, 
+      RefreshCw, Save, Settings, TrendingUp, Database, ExternalLink, 
+      UploadCloud, FileJson, CheckCircle, AlertCircle 
+    } from 'https://esm.sh/lucide-react@0.292.0';
+    import {
+      ResponsiveContainer, LineChart, CartesianGrid, XAxis, YAxis, Tooltip, Line, ReferenceDot
+    } from 'https://esm.sh/recharts@2.10.3';
+
+    // --- UTILS ---
+    const formatNumber = (num) => {
+      return new Intl.NumberFormat("fa-IR").format(Math.round(num));
+    };
+
+    const getTetherBubbleColor = (val) => {
+      if (val > 2) return "text-red-500";
+      if (val <= -2) return "text-green-500";
+      return "text-yellow-400";
+    };
+
+    const getTetherBubbleText = (val) => {
+      if (val > 2) return "فروش دلار";
+      if (val <= -2) return "خرید دلار";
+      return "دلار در محدوده استاندارد";
+    };
+
+    // --- SERVICES ---
+    const MOCK_MARKET_DATA = {
+      currencies: {
+        derham: 19250, dinar: 45, dollarStd: 70650, tether: 70800, tetherBubble: 0.21,
+      },
+      gold: {
+        ounce: 2650, gram18: 4500000, mazaneh: 19500000, mazanehBubble: 1.5,
+      },
+      coins: {
+        rob: 18500000, emami: 52000000, robBubble: 25.5, emamiBubble: 18.2,
+      },
+      metals: {
+        gold24Std: 5970000, silverGram: 85000, copperKg: 450000,
+      },
+    };
+
+    const generateMockChartData = () => {
+      const data = [];
+      for (let year = 1393; year <= 1403; year++) {
+        for (let i = 1; i <= 2; i++) {
+          data.push({
+            date: `${year}`,
+            gold: 1800 + (year - 1393) * 100 + Math.random() * 200,
+            silverRatio: 85 + Math.random() * 15 - (year % 2 === 0 ? 5 : -5),
+            copperRatio: 400 + Math.random() * 50 + (year - 1393) * 10,
+            silverCopperRatio: 0, 
+          });
+        }
+      }
+      return data.map(d => ({
+          ...d,
+          silverCopperRatio: d.silverRatio && d.copperRatio ? d.silverRatio / d.copperRatio : 0
+      }));
+    };
+
+    const getApiUrl = () => localStorage.getItem("PYTHON_API_URL");
+
+    const saveApiUrl = (url) => {
+      let cleanUrl = url.trim().replace(/\/$/, "");
+      if (!/^https?:\/\//i.test(cleanUrl)) {
+        if (cleanUrl.includes("localhost") || cleanUrl.includes("127.0.0.1")) {
+          cleanUrl = `http://${cleanUrl}`;
+        } else {
+          cleanUrl = `https://${cleanUrl}`;
+        }
+      }
+      localStorage.setItem("PYTHON_API_URL", cleanUrl);
+    };
+
+    const fetchMarketData = async () => {
+      const url = getApiUrl();
+      if (!url) return MOCK_MARKET_DATA;
+
+      try {
+        const endpoint = `${url}/api/market-data`;
+        const finalUrl = new URL(endpoint);
+        finalUrl.searchParams.append("_t", Date.now().toString());
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+        const response = await fetch(finalUrl.toString(), {
+          method: "GET",
+          headers: {
+            "ngrok-skip-browser-warning": "true",
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const json = await response.json();
+        if (!json.userInputs) return json;
+        return json;
+      } catch (error) {
+        console.warn("Backend unavailable, switching to mock data.");
+        return MOCK_MARKET_DATA;
+      }
+    };
+
+    const fetchChartData = async () => {
+      const url = getApiUrl();
+      if (!url) return generateMockChartData();
+
+      try {
+        const endpoint = `${url}/api/chart-data`;
+        const finalUrl = new URL(endpoint);
+        finalUrl.searchParams.append("_t", Date.now().toString());
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+        const response = await fetch(finalUrl.toString(), {
+          method: "GET",
+          headers: {
+            "ngrok-skip-browser-warning": "true",
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+      } catch (error) {
+        console.warn("Chart backend unavailable, switching to mock data.");
+        return generateMockChartData();
+      }
+    };
+
+    // --- COMPONENTS ---
+
+    const Card = ({ title, children, className = "", icon }) => {
+      return (
+        <div className={`relative group overflow-hidden rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 shadow-2xl transition-all duration-300 hover:border-white/20 hover:shadow-amber-500/5 ${className}`}>
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-amber-500/50 to-transparent opacity-50 group-hover:opacity-100 transition-opacity" />
+          <div className="p-5 md:p-7">
+            <div className="flex items-center gap-3 mb-6">
+              {icon && <div className="text-amber-400 opacity-80">{icon}</div>}
+              <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-l from-slate-100 to-slate-400">
+                {title}
+              </h2>
+            </div>
+            <div className="w-full">{children}</div>
+          </div>
+        </div>
+      );
+    };
+
+    const StatCard = ({ label, value, subValue, unit, highlight = false, colorClass, icon, centered = false }) => {
+      let displayValue = "-";
+      if (typeof value === "number") {
+        displayValue = value === 0 ? "-" : formatNumber(value);
+      } else if (typeof value === "string") {
+        displayValue = value === "0" || value === "" ? "-" : value;
+      }
+
+      return (
+        <div className={`relative flex flex-col p-4 rounded-xl transition-all duration-300 group
+          ${highlight 
+            ? "bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.1)]" 
+            : "bg-slate-800/40 hover:bg-slate-800/60 border border-white/5 hover:border-white/10"
+          }
+          ${centered ? "items-center text-center justify-center" : ""}
+        `}>
+          <div className={`flex items-start mb-2 ${centered ? "justify-center w-full" : "justify-between w-full"}`}>
+            <span className="text-slate-400 text-sm font-medium tracking-wide">{label}</span>
+            {icon && !centered && (
+              <div className="text-slate-500 opacity-50 group-hover:opacity-100 transition-opacity scale-75">
+                {icon}
+              </div>
+            )}
+          </div>
+          <div className={`flex items-baseline gap-1 mt-1 ${centered ? "justify-center" : ""}`}>
+            <span className={`text-2xl md:text-3xl font-bold tracking-tight ${colorClass || "text-transparent bg-clip-text bg-gradient-to-br from-white to-slate-400"}`}>
+              {displayValue}
+            </span>
+            {unit && displayValue !== "-" && (
+              <span className="text-xs text-slate-500 font-medium">{unit}</span>
+            )}
+          </div>
+          {subValue && (
+            <div className={`mt-3 pt-3 border-t border-white/5 w-full ${centered ? "flex justify-center" : ""}`}>
+              {subValue}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const Gauge = ({ value, min, max, lowThreshold, highThreshold }) => {
+      const getPercentage = (val) => {
+        return ((Math.min(Math.max(val, min), max) - min) / (max - min)) * 100;
+      };
+
+      const lowPercent = getPercentage(lowThreshold);
+      const highPercent = getPercentage(highThreshold);
+      const valuePercent = getPercentage(value);
+
+      const formatLabel = (val) => (val > 0 ? `+${val}` : `${val}`);
+
+      let indicatorClass = "bg-amber-400 border-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.8)]";
+      if (value < lowThreshold) {
+        indicatorClass = "bg-emerald-500 border-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.8)]";
+      } else if (value > highThreshold) {
+        indicatorClass = "bg-rose-500 border-rose-200 shadow-[0_0_10px_rgba(244,63,94,0.8)]";
+      }
+
+      return (
+        <div className="h-60 w-full relative flex flex-col justify-between py-1 select-none">
+          <div className="w-full text-right text-xs font-bold text-slate-400 border-b border-white/5 pb-0.5 dir-ltr font-mono">
+            {formatLabel(max)}
+          </div>
+          <div className="relative flex-1 w-full my-1">
+            <div className="absolute left-[30%] top-0 bottom-0 w-0.5 bg-slate-700/80 rounded-full"></div>
+            <div 
+              className="absolute left-[30%] transform -translate-x-1/2 w-4 bg-slate-600/40 border border-slate-500/60 rounded-sm backdrop-blur-sm z-10 transition-all duration-500"
+              style={{ bottom: `${lowPercent}%`, height: `${Math.max(highPercent - lowPercent, 0)}%` }}
+            ></div>
+            <div className="absolute w-full flex items-center z-0" style={{ bottom: `${highPercent}%`, transform: "translateY(50%)" }}>
+              <div className="w-[30%] border-t border-slate-500/40"></div>
+              <span className="flex-1 pl-1 text-[10px] font-mono text-slate-500 text-left dir-ltr">
+                {formatLabel(highThreshold)}
+              </span>
+            </div>
+            <div className="absolute w-full flex items-center z-0" style={{ bottom: `${lowPercent}%`, transform: "translateY(50%)" }}>
+              <div className="w-[30%] border-t border-slate-500/40"></div>
+              <span className="flex-1 pl-1 text-[10px] font-mono text-slate-500 text-left dir-ltr">
+                {formatLabel(lowThreshold)}
+              </span>
+            </div>
+            <div 
+              className={`absolute left-[30%] transform -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full border-[1.5px] z-20 transition-all duration-700 ${indicatorClass}`}
+              style={{ bottom: `${valuePercent}%` }}
+            ></div>
+          </div>
+          <div className="w-full text-right text-xs font-bold text-slate-400 border-t border-white/5 pt-0.5 dir-ltr font-mono">
+            {formatLabel(min)}
+          </div>
+        </div>
+      );
+    };
+
+    const ChartComponent = ({ data, dataKey, title, color }) => {
+      const { minPoint, maxPoint, currentPoint } = useMemo(() => {
+        if (!data || data.length === 0) return { minPoint: null, maxPoint: null, currentPoint: null };
+        let min = data[0];
+        let max = data[0];
+        const current = data[data.length - 1];
+        data.forEach((item) => {
+          const val = item[dataKey];
+          if (val < min[dataKey]) min = item;
+          if (val > max[dataKey]) max = item;
+        });
+        return { minPoint: min, maxPoint: max, currentPoint: current };
+      }, [data, dataKey]);
+
+      const formatValue = (val) => {
+        if (val === undefined || isNaN(val)) return "-";
+        if (val > 100) return val.toFixed(2);
+        return val.toFixed(4);
+      };
+
+      const getTicks = () => {
+        if (!data.length) return [];
+        const years = new Set();
+        const ticks = [];
+        data.forEach((d) => {
+          const year = d.date.split("-")[0];
+          if (!years.has(year)) {
+            years.add(year);
+            ticks.push(d.date);
+          }
+        });
+        return ticks;
+      };
+
+      return (
+        <div className="h-80 w-full bg-slate-900/50 backdrop-blur-md rounded-xl p-2 border border-white/10 shadow-xl relative overflow-hidden text-slate-200 font-sans">
+          <div className="text-center mb-1">
+            <h3 className="text-base font-bold text-slate-200">{title}</h3>
+          </div>
+          <div className="absolute top-8 left-12 z-10 bg-slate-950/80 border border-white/10 rounded shadow-lg p-2 text-xs font-mono backdrop-blur-sm pointer-events-none">
+            <div className="flex items-center gap-2 mb-1">
+              <div className="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"></div>
+              <span className="text-slate-300">Max: {maxPoint ? formatValue(maxPoint[dataKey]) : "-"}</span>
+            </div>
+            <div className="flex items-center gap-2 mb-1">
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]"></div>
+              <span className="text-slate-300">Min: {minPoint ? formatValue(minPoint[dataKey]) : "-"}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)]"></div>
+              <span className="text-slate-300">Now: {currentPoint ? formatValue(currentPoint[dataKey]) : "-"}</span>
+            </div>
+          </div>
+          <ResponsiveContainer width="100%" height="90%">
+            <LineChart data={data} margin={{ top: 10, right: 20, left: 10, bottom: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={true} horizontal={true} strokeOpacity={0.4} />
+              <XAxis dataKey="date" tick={{ fill: "#94a3b8", fontSize: 10, fontWeight: 600 }} tickLine={false} axisLine={{ stroke: "#475569" }} ticks={getTicks()} tickFormatter={(val) => val.split("-")[0]} interval="preserveStartEnd" />
+              <YAxis domain={["auto", "auto"]} stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} tickFormatter={(val) => (val > 1000 ? val.toLocaleString() : val)} />
+              <Tooltip contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: "8px", color: "#f1f5f9" }} itemStyle={{ color: "#cbd5e1", fontSize: "12px" }} labelStyle={{ color: "#94a3b8", fontSize: "11px", marginBottom: "4px" }} cursor={{ stroke: "#475569", strokeWidth: 1 }} formatter={(value) => [formatValue(value), title]} labelFormatter={(label) => label} />
+              <Line type="monotone" dataKey={dataKey} stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 5, fill: "#f8fafc", stroke: color }} animationDuration={1000} />
+              {maxPoint && <ReferenceDot x={maxPoint.date} y={maxPoint[dataKey]} r={4} fill="#ef4444" stroke="#fff" strokeWidth={1} />}
+              {minPoint && <ReferenceDot x={minPoint.date} y={minPoint[dataKey]} r={4} fill="#10b981" stroke="#fff" strokeWidth={1} />}
+              {currentPoint && <ReferenceDot x={currentPoint.date} y={currentPoint[dataKey]} r={4} fill="#3b82f6" stroke="#fff" strokeWidth={1} />}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      );
+    };
+
+    const FileUploader = ({ onFileLoaded }) => {
+      const fileInputRef = useRef(null);
+      const [isDragging, setIsDragging] = useState(false);
+      const [error, setError] = useState(null);
+
+      const handleFile = (file) => {
+        if (file.type !== "application/json" && !file.name.endsWith(".json")) {
+          setError("لطفاً یک فایل JSON معتبر انتخاب کنید");
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const json = JSON.parse(e.target?.result);
+            onFileLoaded(json);
+            setError(null);
+          } catch (err) {
+            setError("خطا در خواندن فایل JSON");
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      const handleChange = (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleFile(e.target.files[0]);
+        }
+      };
+      const handleDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
+      const handleDragLeave = (e) => { e.preventDefault(); setIsDragging(false); };
+      const handleDrop = (e) => {
+        e.preventDefault(); setIsDragging(false);
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      };
+
+      return (
+        <div className="w-full">
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`relative border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer group ${isDragging ? "border-amber-500 bg-amber-500/10" : "border-slate-700 hover:border-amber-500/50 bg-slate-800/30 hover:bg-slate-800/50"}`}
+          >
+            <input type="file" ref={fileInputRef} onChange={handleChange} accept=".json" className="hidden" />
+            <div className="flex flex-col items-center gap-3">
+              <div className={`p-3 rounded-full transition-colors ${isDragging ? "bg-amber-500/20 text-amber-500" : "bg-slate-700/50 text-slate-400 group-hover:text-amber-400 group-hover:bg-amber-500/10"}`}>
+                {error ? <AlertCircle className="w-8 h-8 text-rose-500" /> : <UploadCloud className="w-8 h-8" />}
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-slate-200 font-medium text-base">{error ? <span className="text-rose-400">{error}</span> : "آپلود فایل دیتا"}</h4>
+                <p className="text-slate-500 text-xs font-mono">Drag & Drop your JSON file here</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // --- MAIN APP ---
+    const App = () => {
+      const [marketData, setMarketData] = useState(null);
+      const [chartData, setChartData] = useState([]);
+      const [isLoading, setIsLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [showSettings, setShowSettings] = useState(false);
+      const [apiUrl, setApiUrl] = useState("");
+      const [dataSource, setDataSource] = useState('api');
+      
+      const [inputs, setInputs] = useState({ gold24: "", silver: "", copper: "" });
+
+      useEffect(() => {
+        const savedUrl = getApiUrl();
+        if (savedUrl) {
+          setApiUrl(savedUrl);
+          loadData();
+        } else {
+          setShowSettings(true);
+        }
+      }, []);
+
+      const handleSaveSettings = () => {
+        if (apiUrl) {
+          saveApiUrl(apiUrl);
+          setDataSource('api');
+          setShowSettings(false);
+          loadData();
+        }
+      };
+
+      const handleFileLoad = (data) => {
+        let parsedMarketData = null;
+        let parsedChartData = [];
+        if (data.marketData) {
+          parsedMarketData = data.marketData;
+        } else if (data.currencies && data.gold && data.coins && data.metals) {
+          parsedMarketData = { currencies: data.currencies, gold: data.gold, coins: data.coins, metals: data.metals };
+        }
+        if (data.chartData) parsedChartData = data.chartData;
+
+        if (parsedMarketData) {
+          setMarketData(parsedMarketData);
+          setChartData(parsedChartData);
+          setDataSource('file');
+          setShowSettings(false);
+          setError(null);
+        } else {
+          setError("فرمت فایل نامعتبر است. اطلاعات مارکت یافت نشد.");
+        }
+      };
+
+      const loadData = async () => {
+        if (dataSource === 'file' && !getApiUrl()) return;
+        setIsLoading(true);
+        setError(null);
+        try {
+          const [m, c] = await Promise.all([fetchMarketData(), fetchChartData()]);
+          setMarketData(m);
+          setChartData(c);
+          setDataSource('api');
+        } catch (err) {
+          console.warn("Data load issue:", err);
+          if (!marketData) setShowSettings(true);
+        } finally {
+          setIsLoading(false);
+        }
+      };
+
+      const processedChartData = useMemo(() => {
+        return chartData.map((point) => {
+          const scRatio = point.silverCopperRatio;
+          let calculatedRatio = 0;
+          if (scRatio) calculatedRatio = scRatio;
+          else if (point.silverRatio && point.copperRatio) calculatedRatio = point.silverRatio / point.copperRatio;
+          return { ...point, silverCopperRatio: calculatedRatio };
+        });
+      }, [chartData]);
+
+      if (!marketData && isLoading) {
+        return (
+          <div className="min-h-screen flex items-center justify-center text-amber-400 relative">
+            <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-0"></div>
+            <div className="z-10 flex flex-col items-center gap-6">
+              <div className="relative">
+                <div className="w-16 h-16 border-4 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"></div>
+                <div className="absolute inset-0 flex items-center justify-center"><TrendingUp className="w-6 h-6 text-amber-500" /></div>
+              </div>
+              <span className="text-xl font-medium tracking-wide">در حال بارگذاری اطلاعات بازار...</span>
+            </div>
+          </div>
+        );
+      }
+
+      if (showSettings && !marketData) {
+        return (
+          <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+            <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-blue-600/20 rounded-full blur-[100px]"></div>
+            <div className="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-amber-600/20 rounded-full blur-[100px]"></div>
+            <div className="bg-slate-900/80 backdrop-blur-xl p-8 rounded-3xl border border-white/10 shadow-2xl max-w-md w-full relative z-10">
+              <div className="flex flex-col items-center mb-6">
+                <div className="p-4 bg-amber-500/10 rounded-full mb-4 ring-1 ring-amber-500/30"><Settings className="w-8 h-8 text-amber-400" /></div>
+                <h2 className="text-2xl font-bold text-white">اتصال به داده‌ها</h2>
+                <p className="text-slate-400 text-sm mt-2 text-center leading-relaxed">لطفاً آدرس API را وارد کنید یا فایل داده‌های JSON را بارگذاری نمایید.</p>
+              </div>
+              <div className="space-y-6">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">آدرس سرور (API)</label>
+                  <div className="flex gap-2">
+                    <input type="text" dir="ltr" placeholder="https://xxxx.ngrok-free.app" className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-left font-mono text-sm text-white focus:border-amber-500/50 focus:ring-2 focus:ring-amber-500/20 focus:outline-none transition-all placeholder:text-slate-600" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} />
+                    <button onClick={handleSaveSettings} disabled={!apiUrl} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 rounded-xl transition-colors"><Save className="w-5 h-5" /></button>
+                  </div>
+                </div>
+                <div className="relative flex items-center py-2">
+                  <div className="flex-grow border-t border-white/10"></div>
+                  <span className="flex-shrink-0 mx-4 text-slate-500 text-xs font-medium">یا بارگذاری فایل</span>
+                  <div className="flex-grow border-t border-white/10"></div>
+                </div>
+                <div>
+                  <FileUploader onFileLoaded={handleFileLoad} />
+                  <a href="https://colab.research.google.com/drive/17MisKcCAmXWvCpXpy3v-6l_9ue8eMh2i?usp=sharing" target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-dashed border-indigo-500/30 hover:border-indigo-500/50 text-indigo-300 hover:text-indigo-200 transition-all text-xs font-medium">
+                    <ExternalLink className="w-4 h-4" /> دریافت فایل JSON از گوگل کولب
+                  </a>
+                </div>
+                {error && <div className="text-rose-400 text-sm text-center bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">{error}</div>}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      const coinGoldRatio = marketData && marketData.gold.gram18 > 0 ? marketData.coins.emami / marketData.gold.gram18 : 0;
+      let coinRatioStatus = "خنثی", coinRatioColor = "text-slate-400";
+      if (coinGoldRatio <= 9.5) { coinRatioStatus = "خرید سکه"; coinRatioColor = "text-emerald-400"; }
+      else if (coinGoldRatio >= 11.5) { coinRatioStatus = "فروش سکه"; coinRatioColor = "text-rose-400"; }
+
+      const robBubbleBuyLimit = 25, emamiBubbleBuyLimit = 5;
+      const robDiff = marketData ? marketData.coins.robBubble - robBubbleBuyLimit : 999;
+      const emamiDiff = marketData ? marketData.coins.emamiBubble - emamiBubbleBuyLimit : 999;
+      const bestBuyOption = marketData ? (robDiff < emamiDiff ? "ربع سکه (فیزیکی)" : "تمام سکه (بورس کالا)") : "";
+
+      const inputGold24 = parseFloat(inputs.gold24.replace(/,/g, "")) || 0;
+      const inputSilver = parseFloat(inputs.silver.replace(/,/g, "")) || 0;
+      const inputCopper = parseFloat(inputs.copper.replace(/,/g, "")) || 0;
+
+      const bubbleGold24 = marketData && inputGold24 > 0 && marketData.metals.gold24Std > 0 ? ((inputGold24 - marketData.metals.gold24Std) / marketData.metals.gold24Std) * 100 : 0;
+      const bubbleSilver = marketData && inputSilver > 0 && marketData.metals.silverGram > 0 ? ((inputSilver - marketData.metals.silverGram) / marketData.metals.silverGram) * 100 : 0;
+      const bubbleCopper = marketData && inputCopper > 0 && marketData.metals.copperKg > 0 ? ((inputCopper - marketData.metals.copperKg) / marketData.metals.copperKg) * 100 : 0;
+
+      return (
+        <div className="min-h-screen text-slate-200 pb-20 relative font-['Vazirmatn']">
+          {showSettings && (
+            <div className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+              <div className="bg-slate-800 p-6 rounded-2xl border border-white/10 w-full max-w-md shadow-2xl relative">
+                <button onClick={() => setShowSettings(false)} className="absolute top-4 left-4 text-slate-400 hover:text-white">✕</button>
+                <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2"><Settings className="w-5 h-5 text-amber-400" /> تنظیمات داده</h3>
+                <div className="space-y-6">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 mb-2">اتصال به API</label>
+                    <div className="flex gap-2">
+                      <input type="text" dir="ltr" className="w-full bg-black/40 border border-white/10 rounded-xl p-3 font-mono text-sm text-white focus:border-amber-500 focus:outline-none" value={apiUrl} placeholder="https://..." onChange={(e) => setApiUrl(e.target.value)} />
+                      <button onClick={handleSaveSettings} className="bg-amber-600 hover:bg-amber-500 px-4 rounded-xl text-white transition-colors"><Save className="w-5 h-5" /></button>
+                    </div>
+                  </div>
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-white/10"></div>
+                    <span className="flex-shrink-0 mx-3 text-slate-500 text-xs">یا</span>
+                    <div className="flex-grow border-t border-white/10"></div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 mb-2">حالت آفلاین (JSON)</label>
+                    <FileUploader onFileLoaded={handleFileLoad} />
+                    <a href="https://colab.research.google.com/drive/17MisKcCAmXWvCpXpy3v-6l_9ue8eMh2i?usp=sharing" target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-dashed border-indigo-500/30 hover:border-indigo-500/50 text-indigo-300 hover:text-indigo-200 transition-all text-xs font-medium">
+                      <ExternalLink className="w-4 h-4" /> دریافت فایل JSON از گوگل کولب
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          <header className="sticky top-0 z-50 bg-slate-950/70 backdrop-blur-xl border-b border-white/5 shadow-lg">
+            <div className="container mx-auto px-4 py-4 flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <div className="bg-gradient-to-br from-amber-400 to-orange-600 p-3 rounded-xl shadow-lg shadow-orange-500/20"><TrendingUp className="w-6 h-6 text-white" /></div>
+                <div>
+                  <h1 className="text-xl md:text-2xl font-bold text-slate-100">داشبورد سرمایه‌گذاری</h1>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs text-slate-500 font-mono hidden md:block">REAL-TIME MARKET ANALYSIS</p>
+                    {dataSource === 'file' && <span className="bg-blue-500/10 text-blue-400 text-[10px] px-2 py-0.5 rounded border border-blue-500/20 flex items-center gap-1"><Database className="w-3 h-3" /> Offline View</span>}
+                  </div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => setShowSettings(true)} className="p-3 bg-white/5 hover:bg-white/10 rounded-xl border border-white/5 text-slate-400 hover:text-white transition-all"><Settings className="w-6 h-6" /></button>
+                <button onClick={loadData} disabled={isLoading || (dataSource === 'file' && !getApiUrl())} className={`flex items-center gap-2 px-5 py-2 rounded-xl transition-all border ${dataSource === 'file' && !getApiUrl() ? "bg-slate-800/50 text-slate-500 border-slate-700 cursor-not-allowed" : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 border-amber-500/20"}`}>
+                  <RefreshCw className={`w-5 h-5 ${isLoading ? "animate-spin" : ""}`} /> <span className="hidden md:inline font-medium text-base">بروزرسانی</span>
+                </button>
+              </div>
+            </div>
+          </header>
+          {error && <div className="mx-4 mt-4 bg-rose-500/10 border border-rose-500/20 text-rose-200 p-4 rounded-xl text-center text-base flex items-center justify-center gap-2 backdrop-blur-sm"><CircleAlert className="w-5 h-5" />{error}</div>}
+          {marketData && (
+            <main className="container mx-auto p-4 md:p-6 space-y-8 mt-2">
+              <Card title="بازار ارزها" icon={<DollarSign className="w-6 h-6" />}>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                  <StatCard label="درهم امارات" value={marketData.currencies.derham} unit="تومان" />
+                  <StatCard label="دینار عراق" value={marketData.currencies.dinar} unit="تومان" />
+                  <StatCard label="دلار (استاندارد)" value={marketData.currencies.dollarStd} unit="تومان" />
+                  <StatCard label="دلار الان" value={marketData.currencies.tether} unit="تومان" />
+                  <div className="col-span-2 lg:col-span-1 p-5 rounded-xl border flex flex-col items-center justify-center text-center relative overflow-hidden transition-all bg-gradient-to-br from-amber-500/10 to-amber-900/10 border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.1)]">
+                    <span className="text-slate-400 text-sm font-bold uppercase tracking-widest mb-2">سیگنال دلار</span>
+                    <span className={`font-black text-xl ${getTetherBubbleColor(marketData.currencies.tetherBubble).replace('yellow', 'amber')}`}>{getTetherBubbleText(marketData.currencies.tetherBubble)}</span>
+                    <div className="mt-3 px-3 py-1 bg-black/20 rounded-lg text-sm font-mono text-slate-300 border border-white/5">Bub: {marketData.currencies.tetherBubble === 0 ? "-" : `${marketData.currencies.tetherBubble.toFixed(2)}%`}</div>
+                  </div>
+                </div>
+              </Card>
+              <Card title="طلا" icon={<Gem className="w-6 h-6" />}>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                  <StatCard label="انس جهانی" value={marketData.gold.ounce} unit="دلار" centered />
+                  <StatCard label="طلای ۱۸ عیار" value={marketData.gold.gram18} unit="تومان" centered />
+                  <StatCard label="مظنه بازار" value={marketData.gold.mazaneh} unit="تومان" centered />
+                  <div className="flex flex-row items-stretch p-3 rounded-xl transition-all duration-300 group bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.1)]">
+                    <div className="flex-1 flex flex-col justify-center items-center text-center border-l border-white/5 pl-2">
+                      <span className="text-slate-400 text-sm font-medium tracking-wide mb-2">حباب سنج مظنه</span>
+                      <span className="text-2xl font-bold text-white mb-2">{marketData.gold.mazanehBubble === 0 ? "-" : `${marketData.gold.mazanehBubble.toFixed(2)}%`}</span>
+                      <div className={`text-xs font-bold px-3 py-1.5 rounded bg-black/20 ${marketData.gold.mazanehBubble > 2 ? "text-rose-400" : marketData.gold.mazanehBubble <= -2 ? "text-emerald-400" : "text-slate-400"}`}>
+                        {marketData.gold.mazanehBubble === 0 ? "-" : marketData.gold.mazanehBubble > 2 ? "فروش شدید" : marketData.gold.mazanehBubble <= -2 ? "فرصت خرید" : "محدوده نوسان"}
+                      </div>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={marketData.gold.mazanehBubble} min={-5} max={5} lowThreshold={-2} highThreshold={2} /></div>
+                  </div>
+                </div>
+              </Card>
+              <Card title="سکه" icon={<Coins className="w-6 h-6" />}>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatCard label="ربع سکه" value={marketData.coins.rob} unit="تومان" centered />
+                  <StatCard label="سکه امامی" value={marketData.coins.emami} unit="تومان" centered />
+                  <div className="flex flex-row items-stretch p-3 rounded-xl transition-all duration-300 bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.1)]">
+                    <div className="flex-1 flex flex-col justify-center items-center text-center border-l border-white/5 pl-2">
+                      <span className="text-slate-400 text-sm font-medium mb-1">حباب ربع سکه</span>
+                      <span className="text-2xl font-bold text-white">{marketData.coins.robBubble === 0 ? "-" : `${marketData.coins.robBubble.toFixed(1)}%`}</span>
+                      <span className="text-xs text-slate-500 mt-1">حد خرید: 25%</span>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={marketData.coins.robBubble} min={0} max={100} lowThreshold={25} highThreshold={80} /></div>
+                  </div>
+                  <div className="flex flex-row items-stretch p-3 rounded-xl transition-all duration-300 bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.1)]">
+                    <div className="flex-1 flex flex-col justify-center items-center text-center border-l border-white/5 pl-2">
+                      <span className="text-slate-400 text-sm font-medium mb-1">حباب سکه تمام</span>
+                      <span className="text-2xl font-bold text-white">{marketData.coins.emamiBubble === 0 ? "-" : `${marketData.coins.emamiBubble.toFixed(1)}%`}</span>
+                      <span className="text-xs text-slate-500 mt-1">حد خرید: 5%</span>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={marketData.coins.emamiBubble} min={0} max={50} lowThreshold={5} highThreshold={35} /></div>
+                  </div>
+                </div>
+              </Card>
+              <Card title="نسبت های ترکیبی (ورود به معامله)" icon={<Activity className="w-6 h-6" />}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="flex flex-row items-stretch bg-slate-900/40 p-3 rounded-2xl border border-white/5 relative overflow-hidden">
+                    <div className="flex-1 flex flex-col justify-center items-center text-center border-l border-white/5 pl-2 z-10">
+                      <span className="text-slate-400 text-sm font-bold uppercase mb-2">نسبت سکه به طلا</span>
+                      <span className="text-3xl font-black text-slate-100 font-mono tracking-tighter mb-2">{coinGoldRatio === 0 ? "-" : coinGoldRatio.toFixed(2)}</span>
+                      <span className={`text-xs font-bold px-3 py-1 rounded border border-white/5 bg-slate-800 ${coinRatioColor}`}>{coinRatioStatus}</span>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center z-10"><Gauge value={coinGoldRatio} min={8} max={13} lowThreshold={9.5} highThreshold={11.5} /></div>
+                    <div className="absolute -right-6 -top-6 w-24 h-24 bg-blue-500/10 rounded-full blur-xl z-0"></div>
+                  </div>
+                  <div className="flex flex-row items-stretch bg-slate-900/40 p-3 rounded-2xl border border-white/5 relative overflow-hidden">
+                    <div className="flex-1 flex flex-col justify-center items-center text-center border-l border-white/5 pl-2 z-10">
+                      <span className="text-slate-400 text-sm font-bold uppercase mb-2">وضعیت حباب مظنه</span>
+                      <span className="text-3xl font-bold text-white mb-2">{marketData.gold.mazanehBubble === 0 ? "-" : `${marketData.gold.mazanehBubble.toFixed(2)}%`}</span>
+                      <span className={`text-xs font-bold px-3 py-1 rounded border border-white/5 bg-slate-800 ${marketData.gold.mazanehBubble <= -2 ? "text-emerald-400" : "text-slate-400"}`}>{marketData.gold.mazanehBubble === 0 ? "-" : marketData.gold.mazanehBubble <= -2 ? "سیگنال خرید" : "عادی"}</span>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center z-10"><Gauge value={marketData.gold.mazanehBubble} min={-5} max={5} lowThreshold={-2} highThreshold={2} /></div>
+                    <div className="absolute -right-6 -top-6 w-24 h-24 bg-emerald-500/10 rounded-full blur-xl z-0"></div>
+                  </div>
+                  <div className="bg-gradient-to-br from-amber-500/10 to-amber-900/10 border border-amber-500/30 p-5 rounded-2xl flex flex-col justify-between shadow-[0_0_15px_rgba(245,158,11,0.05)]">
+                    <span className="text-amber-500/80 text-sm font-bold uppercase mb-2 text-center">بهترین گزینه خرید</span>
+                    <div className="text-center flex-1 flex flex-col justify-center">
+                      <div className="text-2xl font-bold text-white my-2">{bestBuyOption || "-"}</div>
+                      <div className="text-xs text-amber-200/60 uppercase tracking-widest">بر اساس حباب کمتر</div>
+                      <div className="mt-5 relative h-2 bg-slate-800 rounded-full overflow-hidden ring-1 ring-white/10">
+                        <div className="absolute inset-0 flex">
+                          <div className="h-full bg-blue-500 transition-all duration-700" style={{ width: robDiff < emamiDiff ? "75%" : "25%" }}></div>
+                          <div className="h-full bg-indigo-500 flex-1"></div>
+                        </div>
+                      </div>
+                      <div className="flex justify-between text-xs text-slate-400 mt-2 font-mono">
+                        <span>ربع ({marketData.coins.robBubble === 0 ? "-" : marketData.coins.robBubble.toFixed(0)}%)</span>
+                        <span>تمام ({marketData.coins.emamiBubble === 0 ? "-" : marketData.coins.emamiBubble.toFixed(0)}%)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+              <Card title="استاندارد فلزات گرانبها" icon={<Layers className="w-6 h-6" />}>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <StatCard label="طلای ۱۸ عیار (750)" value={marketData.gold.gram18} unit="تومان" />
+                  <StatCard label="طلای ۲۴ عیار (995)" value={marketData.metals.gold24Std} unit="تومان" highlight subValue={<span className="text-xs text-amber-500/80">مبنای بورس کالا</span>} />
+                  <StatCard label="نقره (گرم)" value={marketData.metals.silverGram} unit="تومان" />
+                  <StatCard label="مس (کیلوگرم)" value={marketData.metals.copperKg} unit="تومان" />
+                </div>
+              </Card>
+              <Card title="محاسبه‌گر حباب بورس کالا" icon={<Settings className="w-6 h-6" />}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="flex flex-row items-stretch bg-slate-900/40 p-3 rounded-2xl border border-white/5 transition-colors focus-within:border-amber-500/50 focus-within:bg-slate-900/60">
+                    <div className="flex-1 flex flex-col justify-center border-l border-white/5 pl-2">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-slate-300 text-base font-medium">طلای ۲۴</span>
+                        <span className={`font-mono text-sm px-2 py-0.5 rounded bg-black/20 ${bubbleGold24 > 0 ? "text-rose-400" : "text-emerald-400"}`}>{bubbleGold24 !== 0 ? `${bubbleGold24 > 0 ? "+" : ""}${bubbleGold24.toFixed(2)}%` : "-"}</span>
+                      </div>
+                      <div className="relative">
+                        <input type="text" placeholder="0" className="w-full bg-black/20 border-b-2 border-slate-700 p-2 text-left font-mono text-base text-white focus:border-amber-500 focus:outline-none transition-colors placeholder:text-slate-700" value={inputs.gold24} onChange={(e) => { const val = e.target.value.replace(/[^0-9]/g, ""); setInputs({...inputs, gold24: Number(val).toLocaleString()}); }} />
+                        <span className="text-xs text-slate-500 mt-1 block text-right">قیمت بورس</span>
+                      </div>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={bubbleGold24} min={-10} max={10} lowThreshold={-5} highThreshold={5} /></div>
+                  </div>
+                  <div className="flex flex-row items-stretch bg-slate-900/40 p-3 rounded-2xl border border-white/5 transition-colors focus-within:border-amber-500/50 focus-within:bg-slate-900/60">
+                    <div className="flex-1 flex flex-col justify-center border-l border-white/5 pl-2">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-slate-300 text-base font-medium">نقره (گرم)</span>
+                        <span className={`font-mono text-sm px-2 py-0.5 rounded bg-black/20 ${bubbleSilver > 0 ? "text-rose-400" : "text-emerald-400"}`}>{bubbleSilver !== 0 ? `${bubbleSilver > 0 ? "+" : ""}${bubbleSilver.toFixed(2)}%` : "-"}</span>
+                      </div>
+                      <div className="relative">
+                        <input type="text" placeholder="0" className="w-full bg-black/20 border-b-2 border-slate-700 p-2 text-left font-mono text-base text-white focus:border-amber-500 focus:outline-none transition-colors placeholder:text-slate-700" value={inputs.silver} onChange={(e) => { const val = e.target.value.replace(/[^0-9]/g, ""); setInputs({...inputs, silver: Number(val).toLocaleString()}); }} />
+                        <span className="text-xs text-slate-500 mt-1 block text-right">قیمت بورس</span>
+                      </div>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={bubbleSilver} min={-10} max={30} lowThreshold={10} highThreshold={20} /></div>
+                  </div>
+                  <div className="flex flex-row items-stretch bg-slate-900/40 p-3 rounded-2xl border border-white/5 transition-colors focus-within:border-amber-500/50 focus-within:bg-slate-900/60">
+                    <div className="flex-1 flex flex-col justify-center border-l border-white/5 pl-2">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-slate-300 text-base font-medium">مس (کیلو)</span>
+                        <span className={`font-mono text-sm px-2 py-0.5 rounded bg-black/20 ${bubbleCopper > 0 ? "text-rose-400" : "text-emerald-400"}`}>{bubbleCopper !== 0 ? `${bubbleCopper > 0 ? "+" : ""}${bubbleCopper.toFixed(2)}%` : "-"}</span>
+                      </div>
+                      <div className="relative">
+                        <input type="text" placeholder="0" className="w-full bg-black/20 border-b-2 border-slate-700 p-2 text-left font-mono text-base text-white focus:border-amber-500 focus:outline-none transition-colors placeholder:text-slate-700" value={inputs.copper} onChange={(e) => { const val = e.target.value.replace(/[^0-9]/g, ""); setInputs({...inputs, copper: Number(val).toLocaleString()}); }} />
+                        <span className="text-xs text-slate-500 mt-1 block text-right">قیمت بورس</span>
+                      </div>
+                    </div>
+                    <div className="w-20 ml-2 flex items-center justify-center"><Gauge value={bubbleCopper} min={-10} max={30} lowThreshold={10} highThreshold={20} /></div>
+                  </div>
+                </div>
+              </Card>
+              <Card title="نمودارهای نسبت (Ratio)" icon={<ChartColumn className="w-6 h-6" />}>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <ChartComponent data={processedChartData} dataKey="copperRatio" title="Copper / Gold Ratio" color="#f97316" />
+                  <ChartComponent data={processedChartData} dataKey="silverRatio" title="Silver / Gold Ratio" color="#a855f7" />
+                  <ChartComponent data={processedChartData} dataKey="silverCopperRatio" title="Silver / Copper Ratio" color="#9f1239" />
+                </div>
+              </Card>
+              <Card title="روند قیمت جهانی طلا" icon={<Gem className="w-6 h-6" />}>
+                <div className="w-full">
+                  <ChartComponent data={processedChartData} dataKey="gold" title="Gold Price (USD)" color="#fbbf24" />
+                </div>
+              </Card>
+            </main>
+          )}
+        </div>
+      );
+    };
+
+    const rootElement = document.getElementById('root');
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(<App />);
+
+  </script>
+</body>
+</html>

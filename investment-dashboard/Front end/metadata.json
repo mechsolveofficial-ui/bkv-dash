@@ -1,0 +1,6 @@
+{
+  "name": "Investment Dashboard",
+  "description": "A real-time financial dashboard tracking currencies, gold, coins, and metals with bubble analysis and ratio charts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

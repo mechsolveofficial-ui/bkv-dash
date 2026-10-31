@@ -1,19 +1,9 @@
-name: Update BKV Data
+name: Update BKV & Investment Data
 
-# هر ۵ دقیقه پایپ‌لاین BKV-Dash-V10.py را اجرا می‌کند (اسکرپ + تحلیل)
-# و خروجی (bkv_data.json + dollar_history_expert.csv + meta.json) را
-# روی برنچ `data` مخزن پابلیک «mechsolveofficial-ui/bkv-data» منتشر می‌کند.
-# زمان‌بندی الان روزانه سه بار است: 08:00 و 11:30 و 12:30 به وقت تهران.
-#
-# نکته: برنچ data همیشه «یک کامیت اورفن» است که با force-push جایگزین
-# می‌شود؛ یعنی تاریخچه مخزن با هر اجرا بزرگ نمی‌شود.
-#
-# ⚠️ پیش‌نیازها:
-#  - این فایل باید روی برنچ پیش‌فرض (main) مخزن باشد تا زمان‌بندی فعال شود.
-#  - секрет DATA_REPO_TOKEN در مخزن کد ست شده باشد (PAT با پرمیشن repo)
-#    چون GITHUB_TOKEN عادی به مخزن دیگری (bkv-data) دسترسی push ندارد.
-#  - گیت‌هاب در ساعات شلوغی ممکن است اجراهای زمان‌بندی‌شده را چند دقیقه
-#    با تأخیر (گاهی تا ۱۵ دقیقه) اجرا کند؛ این طبیعی است.
+# اجرای پایپ‌لاین‌های BKV و داشبورد سرمایه‌گذاری
+# و انتشار خروجی (bkv_data.json + market_data.json + dollar_history_expert.csv + meta.json)
+# روی برنچ `data` مخزن پابلیک «mechsolveofficial-ui/bkv-data».
+# زمان‌بندی: روزانه سه بار: 08:00 و 11:30 و 12:30 به وقت تهران.
 
 on:
   schedule:
@@ -34,7 +24,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest    # Google Chrome از قبل نصب است
-    timeout-minutes: 12
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: "BKV - Dash"
@@ -51,25 +41,31 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # اسکرپ دلار افزایشی است؛ CSV قبلی را از برنچ data برمی‌گردانیم
-      # تا هر بار کل تاریخچه از صفر اسکرپ نشود.
-      - name: Restore incremental dollar history
+      # برگرداندن فایل‌های قبلی از برنچ data
+      - name: Restore incremental dollar history & market data
         run: |
-          # CSV قبلی از مخزن دیتا (bkv-data) برنچ data برمی‌گردد
           if git ls-remote --exit-code "https://x-access-token:${{ secrets.DATA_REPO_TOKEN }}@github.com/mechsolveofficial-ui/bkv-data.git" data >/dev/null 2>&1; then
             git fetch --depth 1 "https://x-access-token:${{ secrets.DATA_REPO_TOKEN }}@github.com/mechsolveofficial-ui/bkv-data.git" data
             git checkout FETCH_HEAD -- dollar_history_expert.csv || echo "CSV روی برنچ data نیست؛ اسکرپ کامل انجام می‌شود."
+            git checkout FETCH_HEAD -- market_data.json || echo "market_data.json روی برنچ data نیست؛ اسکرپ کامل انجام می‌شود."
           else
             echo "برنچ data هنوز وجود ندارد؛ اسکرپ کامل انجام می‌شود."
           fi
 
-      - name: Run pipeline
+      # ۱) اجرای پایپ‌لاین بورس کالا (BKV)
+      - name: Run BKV pipeline
         run: python BKV-Dash-V10.py
 
+      # ۲) اجرای پایپ‌لاین داشبورد سرمایه‌گذاری (Investing)
+      - name: Run Investment pipeline
+        run: python investment_calc.py
+
+      # آماده‌سازی فایل‌های انتشار
       - name: Prepare publish files
         run: |
           mkdir -p /tmp/data-publish
           cp -f bkv_data.json /tmp/data-publish/
+          cp -f market_data.json /tmp/data-publish/ 2>/dev/null || true
           cp -f dollar_history_expert.csv /tmp/data-publish/ 2>/dev/null || true
           NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           cat > /tmp/data-publish/meta.json <<META
@@ -80,6 +76,7 @@ jobs:
           }
           META
 
+      # انتشار در مخزن دیتا
       - name: Publish to data branch
         working-directory: /tmp/data-publish
         run: |
@@ -91,14 +88,13 @@ jobs:
           git commit -qm "data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git remote add origin "https://x-access-token:${{ secrets.DATA_REPO_TOKEN }}@github.com/mechsolveofficial-ui/bkv-data.git"
 
-          # اگر دیتا نسبت به انتشار قبلی هیچ تغییری نکرده (مثلاً تعطیلی بازار)
-          # اصلاً push نکن؛ «آخرین بروزرسانی» در فرانت هم همان لحظه تغییر واقعی دیتا می‌ماند.
+          # بررسی تغییر دیتا نسبت به قبل
           if git ls-remote --exit-code origin data >/dev/null 2>&1; then
             git fetch -q --depth 1 origin data
-            if git diff --quiet FETCH_HEAD HEAD -- bkv_data.json dollar_history_expert.csv >/dev/null 2>&1; then
+            if git diff --quiet FETCH_HEAD HEAD -- bkv_data.json dollar_history_expert.csv market_data.json >/dev/null 2>&1; then
               echo "دیتا تغییری نکرده است؛ push انجام نشد."
               exit 0
             fi
           fi
           git push -q --force origin data
-          echo "✅ دیتا روی برنچ data منتشر شد."
+          echo "✅ دیتای بورس کالا و سرمایه‌گذاری روی برنچ data منتشر شد."
