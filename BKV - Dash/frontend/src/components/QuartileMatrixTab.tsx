@@ -165,6 +165,16 @@ export function QuartileMatrixTab({ data }: Props) {
                 >
                   نماد / بازه زمانی
                 </th>
+                <th
+                  rowSpan={2}
+                  className="px-3 py-2.5 text-center align-middle bg-purple-500/10 border-r border-slate-700/80 min-w-[105px]"
+                  title="میانگین X های ۱ ماه، ۳ ماه و ۱ سال در هر ۳ شاخص (۹ عدد؛ و برای طلا ۶ عدد)"
+                >
+                  <div className="text-xs font-bold text-purple-300">شاخص نهایی</div>
+                  <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                    میانگین X (۱م/۳م/۱س)
+                  </div>
+                </th>
                 {METRIC_GROUPS.map((group) => (
                   <th
                     key={group.key}
@@ -226,6 +236,40 @@ export function QuartileMatrixTab({ data }: Props) {
                         </span>
                       </div>
                     </div>
+                  </td>
+
+                  {/* Composite Index Column (First data column from right) */}
+                  <td
+                    className="px-2.5 py-2.5 text-center border-r border-slate-700/80 bg-purple-500/[0.03] cursor-help"
+                    title={
+                      row.compositeIndexX !== null
+                        ? `میانگین ${row.compositeCount} مقدار X (بازه‌های ۱ ماه، ۳ ماه و ۱ سال): ${(row.compositeIndexX * 100).toFixed(2)}%`
+                        : 'داده کافی موجود نیست'
+                    }
+                  >
+                    {row.compositeIndexX !== null ? (
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span
+                          dir="ltr"
+                          className={`inline-block px-2.5 py-0.5 rounded border text-xs font-mono font-bold ${
+                            row.compositeIndexX <= 0.25
+                              ? QUARTILE_STYLES.Q0Q1.badge
+                              : row.compositeIndexX <= 0.5
+                              ? QUARTILE_STYLES.Q1Q2.badge
+                              : row.compositeIndexX <= 0.75
+                              ? QUARTILE_STYLES.Q2Q3.badge
+                              : QUARTILE_STYLES.Q3Q4.badge
+                          }`}
+                        >
+                          {(row.compositeIndexX * 100).toFixed(1)}%
+                        </span>
+                        <span className="text-[9px] text-slate-500">
+                          از {row.compositeCount} شاخص
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-600 text-xs">—</span>
+                    )}
                   </td>
 
                   {/* Metric x Timeframe Cells */}

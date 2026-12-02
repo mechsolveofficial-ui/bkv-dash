@@ -39,6 +39,8 @@ export interface CommodityQuartileRow {
   totalPoints: number;
   latestDate: string;
   firstDate: string;
+  compositeIndexX: number | null; // میانگین x های ۱ ماهه، ۳ ماهه و ۱ ساله در هر ۳ شاخص (۹ عدد یا ۶ عدد برای طلا)
+  compositeCount: number;
   metrics: Record<MetricKey, Record<TimeframeKey, QuartileCell | null>>;
 }
 
@@ -281,6 +283,25 @@ export function computeQuartileMatrix(data: BkvData | null): CommodityQuartileRo
       metrics.bubble[tf.key] = computeQuartile(sliceByTimeframe(bubbleSeries, tf.key));
     }
 
+    const compositeTimeframes: Array<Exclude<TimeframeKey, 'ALL'>> = ['1M', '3M', '1Y'];
+    const compositeMetrics: MetricKey[] = ['usd', 'gold', 'bubble'];
+    const xValues: number[] = [];
+
+    for (const m of compositeMetrics) {
+      for (const tfKey of compositeTimeframes) {
+        const cell = metrics[m][tfKey];
+        if (cell && !cell.isConstantSelf && Number.isFinite(cell.x)) {
+          xValues.push(cell.x);
+        }
+      }
+    }
+
+    const compositeCount = xValues.length;
+    const compositeIndexX =
+      compositeCount > 0
+        ? xValues.reduce((sum, val) => sum + val, 0) / compositeCount
+        : null;
+
     return {
       id: info.id,
       name: info.name,
@@ -289,6 +310,8 @@ export function computeQuartileMatrix(data: BkvData | null): CommodityQuartileRo
       totalPoints: main.length,
       latestDate: main.length > 0 ? main[main.length - 1].date : '—',
       firstDate: main.length > 0 ? main[0].date : '—',
+      compositeIndexX,
+      compositeCount,
       metrics,
     };
   });
