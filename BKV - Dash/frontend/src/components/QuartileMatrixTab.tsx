@@ -216,10 +216,13 @@ export function QuartileMatrixTab({ data }: Props) {
                           {row.name}
                         </span>
                         <span
-                          className="text-[10px] text-slate-500 font-mono"
-                          title={`بازه کل تاریخچه: ${row.firstDate} تا ${row.latestDate}`}
+                          className="text-[10px] text-slate-400 font-mono"
+                          title={`بازه کل تاریخچه: ${row.firstDate} تا ${row.latestDate} (${row.totalPoints} روز معاملاتی مشترک با بازار جهانی)`}
                         >
-                          {row.totalPoints} روز | تا {row.latestDate}
+                          {row.firstDate} تا {row.latestDate}
+                        </span>
+                        <span className="text-[9px] text-slate-500">
+                          {row.totalPoints} روز معاملاتی
                         </span>
                       </div>
                     </div>
