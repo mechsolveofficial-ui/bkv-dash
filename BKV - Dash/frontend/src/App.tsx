@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Dashboard } from './components/Dashboard';
 import { InvestingDashboard } from './investing/InvestingDashboard';
+import { QuartileMatrixTab } from './components/QuartileMatrixTab';
 import { BkvData } from './types';
-import { RefreshCw, PlayCircle, KeyRound, X, Check, BarChart3, TrendingUp } from 'lucide-react';
+import { RefreshCw, PlayCircle, KeyRound, X, Check, BarChart3, TrendingUp, Layers } from 'lucide-react';
 
 // =====================================================================
 // ⚙️ آدرس دیتای خودکار — خروجی پایپ‌لاین روی برنچ `data`
@@ -15,7 +16,7 @@ const RUN_ENDPOINT = '/.netlify/functions/trigger-bkv';
 // هماهنگ با زمان‌بندی پایپ‌لاین (هر ۵ دقیقه)
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 
-type TabType = 'bkv' | 'investing';
+type TabType = 'bkv' | 'quartile_matrix' | 'investing';
 type DataSource = 'auto' | 'manual' | null;
 type AutoStatus = 'idle' | 'loading' | 'ok' | 'error';
 type RunStatus = 'idle' | 'starting' | 'running' | 'ok' | 'error';
@@ -43,16 +44,14 @@ const formatTehranTime = (iso: string): string => {
 };
 
 export default function App() {
-  // تب فعال: 'bkv' (بورس کالا) یا 'investing' (سرمایه‌گذاری)
+  // تب فعال: 'bkv' (بورس کالا)، 'quartile_matrix' (ماتریس چارک‌ها) یا 'investing' (سرمایه‌گذاری)
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const hash = window.location.hash.replace('#', '').toLowerCase();
-    if (hash === 'investing') return 'investing';
-    if (hash === 'bkv') return 'bkv';
+    if (hash === 'investing' || hash === 'bkv' || hash === 'quartile_matrix') return hash;
     const saved = localStorage.getItem('bkv_active_tab');
-    if (saved === 'investing' || saved === 'bkv') return saved;
+    if (saved === 'investing' || saved === 'bkv' || saved === 'quartile_matrix') return saved;
     return 'bkv';
   });
-
   const [data, setData] = useState<BkvData | null>(null);
   const [source, setSource] = useState<DataSource>(null);
   const [lastUpdateIso, setLastUpdateIso] = useState<string | null>(null);
@@ -303,6 +302,18 @@ export default function App() {
             </button>
 
             <button
+              onClick={() => handleTabChange('quartile_matrix')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-semibold transition-all ${
+                activeTab === 'quartile_matrix'
+                  ? 'bg-cyan-600/25 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Layers className="w-4 h-4" />
+              <span>ماتریس چارک‌ها</span>
+            </button>
+
+            <button
               onClick={() => handleTabChange('investing')}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-semibold transition-all ${
                 activeTab === 'investing'
@@ -418,8 +429,8 @@ export default function App() {
             </button>
           </div>
 
-          {/* دکمه آپلود مخصوص تب بورس کالا */}
-          {activeTab === 'bkv' && (
+          {/* دکمه آپلود مخصوص تب بورس کالا و ماتریس چارک‌ها */}
+          {(activeTab === 'bkv' || activeTab === 'quartile_matrix') && (
             <>
               <button
                 onClick={() => fileInputRef.current?.click()}
@@ -445,6 +456,8 @@ export default function App() {
       <main className="flex-1 w-full max-w-[1920px] mx-auto flex flex-col min-h-0">
         {activeTab === 'bkv' ? (
           <Dashboard data={data} />
+        ) : activeTab === 'quartile_matrix' ? (
+          <QuartileMatrixTab data={data} />
         ) : (
           <InvestingDashboard />
         )}
@@ -453,7 +466,7 @@ export default function App() {
       {/* پاورقی هماهنگ */}
       <footer className="flex justify-between items-center text-[10px] text-slate-500 uppercase tracking-widest pt-2 px-2 shrink-0 border-t border-slate-800/50 mt-auto">
         <div className="flex gap-6">
-          {activeTab === 'bkv' ? (
+          {(activeTab === 'bkv' || activeTab === 'quartile_matrix') ? (
             <>
               <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>داده‌های ریالی</span></div>
               <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500"></span><span>شاخص حباب</span></div>
